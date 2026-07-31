@@ -1,0 +1,6 @@
+2026-07-31 19:28:56.946 IST [78679] LOG:  starting PostgreSQL 16.2 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 10.2.1 20210130 (Red Hat 10.2.1-11), 64-bit
+2026-07-31 19:28:56.948 IST [78679] LOG:  listening on Unix socket "/home/wayne/Documents/GitHub/pkos/src/pkos/pgserver_data/.s.PGSQL.5432"
+2026-07-31 19:28:56.955 IST [78682] LOG:  database system was shut down at 2026-07-31 19:28:55 IST
+2026-07-31 19:28:56.959 IST [78679] LOG:  database system is ready to accept connections
+2026-07-31 19:33:57.055 IST [78680] LOG:  checkpoint starting: time
+2026-07-31 19:36:02.385 IST [78680] LOG:  checkpoint complete: wrote 1250 buffers (7.6%); 0 WAL file(s) added, 0 removed, 0 recycled; write=125.049 s, sync=0.252 s, total=125.330 s; sync files=713, longest=0.004 s, average=0.001 s; distance=6909 kB, estimate=6909 kB; lsn=0/1B40160, redo lsn=0/1B40128

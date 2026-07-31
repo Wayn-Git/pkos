@@ -1,0 +1,48 @@
+{% macro heading_pane(user_photo, username, is_active, has_documents) -%}
+    <div class="pkos-header">
+        <a class="pkos-logo" href="/">
+            <img class="pkos-logo" src="/static/assets/icons/pkos-logo-sideways-500.png?v={{ khoj_version }}" alt="Khoj"></img>
+        </a>
+        <nav class="pkos-nav">
+            <a id="chat-nav" class="pkos-nav" href="/chat">
+                <img class="nav-icon" src="/static/assets/icons/chat.svg" alt="Chat">
+                <span class="pkos-nav-item-text">Chat</span></a>
+            <a id="agents-nav" class="pkos-nav" href="/agents">
+                <img id="agents-icon" class="nav-icon" src="/static/assets/icons/agents.svg" alt="Agents">
+                <span class="pkos-nav-item-text">Agents</span></a>
+            <a id="automations-nav" class="pkos-nav" href="/automations">
+                <img class="nav-icon" src="/static/assets/icons/automation.svg" alt="Automation">
+                <span class="pkos-nav-item-text">Automate</span></a>
+            {% if has_documents %}
+            <a id="search-nav" class="pkos-nav" href="/search">
+                <img class="nav-icon" src="/static/assets/icons/search.svg" alt="Search">
+                <span class="pkos-nav-item-text">Search</span></a>
+            {% endif %}
+            <!-- Dropdown Menu -->
+            {% if username %}
+                <div id="pkos-nav-menu-container" class="pkos-nav dropdown">
+                    {% if user_photo and user_photo != "None" %}
+                        {% if is_active %}
+                        <img id="profile-picture" class="circle subscribed" src="{{ user_photo }}" alt="{{ username[0].upper() }}" onclick="toggleMenu()" referrerpolicy="no-referrer">
+                        {% else %}
+                        <img id="profile-picture" class="circle" src="{{ user_photo }}" alt="{{ username[0].upper() }}" onclick="toggleMenu()" referrerpolicy="no-referrer">
+                        {% endif %}
+                    {% else %}
+                        {% if is_active %}
+                        <div id="profile-picture" class="circle user-initial subscribed" alt="{{ username[0].upper() }}" onclick="toggleMenu()">{{ username[0].upper() }}</div>
+                        {% else %}
+                        <div id="profile-picture" class="circle user-initial" alt="{{ username[0].upper() }}" onclick="toggleMenu()">{{ username[0].upper() }}</div>
+                        {% endif %}
+                    {% endif %}
+                    <div id="pkos-nav-menu" class="pkos-nav-dropdown-content">
+                        <div class="pkos-nav-username"> {{ username }} </div>
+                        <a id="settings-nav" class="pkos-nav" href="/settings">Settings</a>
+                        <a id="github-nav" class="pkos-nav" href="https://github.com/pkos-ai/pkos">GitHub</a>
+                        <a id="help-nav" class="pkos-nav" href="https://docs.pkos.dev" target="_blank">Help</a>
+                        <a class="pkos-nav" href="/auth/logout">Logout</a>
+                    </div>
+                </div>
+            {% endif %}
+        </nav>
+    </div>
+{%- endmacro %}
