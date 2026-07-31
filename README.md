@@ -104,6 +104,3 @@ Full env var reference in [docs/setup.md](docs/setup.md). Essentials:
 - Deep-dive docs in [docs/](docs/): architecture, database, dependency tree,
   and the migration report describing how this project was extracted from Khoj.
 
-## License
-
-AGPL-3.0-or-later. See [LICENSE](LICENSE).
