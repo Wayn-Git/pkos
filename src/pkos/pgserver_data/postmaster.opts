@@ -1,1 +1,0 @@
-/home/wayne/Documents/GitHub/pkos/.venv/lib/python3.12/site-packages/pgserver/pginstall/bin/postgres "-D" "/home/wayne/Documents/GitHub/pkos/src/pkos/pgserver_data" "-h" "" "-k" "/home/wayne/Documents/GitHub/pkos/src/pkos/pgserver_data"
