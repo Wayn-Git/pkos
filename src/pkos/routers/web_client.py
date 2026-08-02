@@ -13,7 +13,9 @@ from pkos.utils.rawconfig import GithubContentConfig, GithubRepoConfig
 
 # Initialize Router
 web_client = APIRouter()
-templates = Jinja2Templates([constants.web_directory, constants.next_js_directory, constants.pypi_static_directory])
+templates = Jinja2Templates(
+    [constants.web_directory, constants.home_directory, constants.next_js_directory, constants.pypi_static_directory]
+)
 home_templates = Jinja2Templates([constants.home_directory])
 
 

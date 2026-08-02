@@ -119,6 +119,8 @@ def shutdown_scheduler():
 def run(should_start_server=True):
     # Turn Tokenizers Parallelism Off. App does not support it.
     os.environ["TOKENIZERS_PARALLELISM"] = "false"
+    # Allow Django ORM calls from async request handlers
+    os.environ["DJANGO_ALLOW_ASYNC_UNSAFE"] = "true"
 
     # Load config from CLI
     state.cli_args = sys.argv[1:]
