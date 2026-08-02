@@ -115,7 +115,14 @@ def completion_with_backoff(
 
     model_kwargs["temperature"] = temperature
     model_kwargs["top_p"] = model_kwargs.get("top_p", 0.95)
-    model_kwargs["max_completion_tokens"] = model_kwargs.get("max_completion_tokens", MAX_COMPLETION_TOKENS)
+    if is_groq_api(api_base_url):
+        # Groq reserves output tokens against its per-minute token limit.
+        # Default 16k would blow past free-tier TPM budgets on every request.
+        model_kwargs["max_completion_tokens"] = model_kwargs.get(
+            "max_completion_tokens", int(os.getenv("PKOS_GROQ_MAX_COMPLETION_TOKENS", "4096"))
+        )
+    else:
+        model_kwargs["max_completion_tokens"] = model_kwargs.get("max_completion_tokens", MAX_COMPLETION_TOKENS)
 
     formatted_messages = format_message_for_api(messages, model_name, api_base_url)
 
@@ -155,8 +162,8 @@ def completion_with_backoff(
         # See https://qwenlm.github.io/blog/qwen3/#advanced-usages
         if not deepthought:
             add_qwen_no_think_tag(formatted_messages)
-    elif is_groq_api(api_base_url):
-        model_kwargs["service_tier"] = "auto"
+    elif is_groq_api(api_base_url) and os.getenv("PKOS_GROQ_SERVICE_TIER"):
+        model_kwargs["service_tier"] = os.getenv("PKOS_GROQ_SERVICE_TIER")
 
     read_timeout = 300 if is_local_api(api_base_url) else 60
     if os.getenv("PKOS_LLM_SEED"):
@@ -308,7 +315,12 @@ async def chat_completion_with_backoff(
         model_kwargs.pop("stream_options", None)
 
     model_kwargs["top_p"] = model_kwargs.get("top_p", 0.95)
-    model_kwargs["max_completion_tokens"] = model_kwargs.get("max_completion_tokens", MAX_COMPLETION_TOKENS)
+    if is_groq_api(api_base_url):
+        model_kwargs["max_completion_tokens"] = model_kwargs.get(
+            "max_completion_tokens", int(os.getenv("PKOS_GROQ_MAX_COMPLETION_TOKENS", "4096"))
+        )
+    else:
+        model_kwargs["max_completion_tokens"] = model_kwargs.get("max_completion_tokens", MAX_COMPLETION_TOKENS)
 
     formatted_messages = format_message_for_api(messages, model_name, api_base_url)
 
@@ -357,8 +369,8 @@ async def chat_completion_with_backoff(
         # See https://qwenlm.github.io/blog/qwen3/#advanced-usages
         if not deepthought:
             add_qwen_no_think_tag(formatted_messages)
-    elif is_groq_api(api_base_url):
-        model_kwargs["service_tier"] = "auto"
+    elif is_groq_api(api_base_url) and os.getenv("PKOS_GROQ_SERVICE_TIER"):
+        model_kwargs["service_tier"] = os.getenv("PKOS_GROQ_SERVICE_TIER")
 
     read_timeout = 300 if is_local_api(api_base_url) else 60
     if os.getenv("PKOS_LLM_SEED"):
@@ -731,6 +743,13 @@ def get_structured_output_support(model_name: str, api_base_url: str = None) -> 
         if host and host.endswith(".ai.azure.com"):
             return StructuredOutputSupport.OBJECT
         if host == "api.deepinfra.com":
+            return StructuredOutputSupport.OBJECT
+        if host == "api.groq.com":
+            # Groq only supports json_schema on select models (e.g. gpt-oss);
+            # json_object works on all models. Prefer OBJECT so structured
+            # output calls fall back to json_object instead of failing.
+            if "gpt-oss" in model_name:
+                return StructuredOutputSupport.TOOL
             return StructuredOutputSupport.OBJECT
     return StructuredOutputSupport.TOOL
 

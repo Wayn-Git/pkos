@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 @requires(["authenticated"])
 def get_automations(request: Request) -> Response:
     user: KhojUser = request.user.object
-
+ 
     # Collate all automations created by user that are still active
     automations_info = [automation_info for automation_info in AutomationAdapters.get_automations_metadata(user)]
 
