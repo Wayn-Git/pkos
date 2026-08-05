@@ -1,0 +1,22 @@
+[project]
+name = "pkos"
+version = "0.1.0"
+description = "a single-user, self-hosted personal knowledge management system that runs entirely on your hardware. There are no accounts, no cloud dependencies, and no subscription fees; it's just you and your data."
+authors = [
+    { name = "Bilal Rukundi", email = "bilalrukundi1658@gmail.com" }
+]
+requires-python = ">=3.10, <3.13"
+dependencies = [
+    "fastapi>=0.138.0",
+    "httpx>=0.28.1",
+    "mcp>=1.26.0",
+    "pydantic-settings>=2.14.2",
+    "uvicorn>=0.41.0",
+]
+
+[project.scripts]
+pskos = "pskos:main"
+
+[build-system]
+requires = ["uv_build>=0.12.1,<0.13.0"]
+build-backend = "uv_build"
