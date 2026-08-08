@@ -16,7 +16,7 @@ def get_weather(location: str) -> str:
 
 @tool
 def get_number() -> int: 
-    """Get the desired number"""
+    """Get the number the user asks for"""
     return 25
 
 
