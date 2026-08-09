@@ -6,6 +6,7 @@ loaded from the ``.env`` file at the repository root automatically.
 
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -29,6 +30,10 @@ class Settings(BaseSettings):
 
     # ── GitHub ──────────────────────────────────────────────────────
     github_token: str = ""
+
+    # ── Gmail ───────────────────────────────────────────────────────
+    gmail_credentials_file: str = "backend/client_secret_962644154679-rlj9fg5ffauvi7m8an28q9om8a7dusqa.apps.googleusercontent.com.json"  # Path to Google OAuth credentials.json
+    gmail_token_file: str = "gmail_token.json"  # Path to stored OAuth token
 
 
 @lru_cache
