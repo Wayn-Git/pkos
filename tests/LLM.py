@@ -1,42 +1,42 @@
 import os
+import sys
+from pathlib import Path
 
-import pprint
-
-
-from langchain_nvidia_ai_endpoints import ChatNVIDIA
+# Ensure project root is in sys.path
+_project_root = str(Path(__file__).resolve().parent.parent)
+if _project_root not in sys.path:
+    sys.path.insert(0, _project_root)
 
 from langchain.agents import create_agent
+from langchain_nvidia_ai_endpoints import ChatNVIDIA
 
-from langchain_core.tools import tool 
+from backend.config import get_settings
+from backend.tools.github_tools import get_github_tools
+from backend.tools.gmail_tools import get_gmail_tools
 
-@tool
-def get_weather(location: str) -> str:
-    """Get the weather of any cities"""
-    return f"The weather in {location} is really crazily window"
-
-@tool
-def get_number() -> int: 
-    """Get the number the user asks for"""
-    return 25
-
-
+settings = get_settings()
+api_key = os.getenv("NVIDIA_API_KEY") or settings.nvidia_api_key
 
 llm = ChatNVIDIA(
-  model="nvidia/nemotron-3-ultra-550b-a55b",
-  api_key=os.getenv("NVIDIA_API_KEY"), 
-  temperature=1,
-  top_p=0.95,
-  max_tokens=16384,
-  reasoning_budget=16384,
-  chat_template_kwargs={"enable_thinking":True},
+    model="nvidia/nemotron-3-ultra-550b-a55b",
+    api_key=api_key,
+    temperature=1,
+    top_p=0.95,
+    max_tokens=16384,
+    reasoning_budget=16384,
+    chat_template_kwargs={"enable_thinking": True},
 )
+
+github_tools = get_github_tools()
+gmail_tools = get_gmail_tools()
+
 agent = create_agent(
     llm,
-    tools = [get_weather, get_number]
+    tools=github_tools + gmail_tools,
 )
 
 response = agent.invoke(
-    {"messages": [{"role": "user", "content": "Get me a number" }]}
+    {"messages": [{"role": "user", "content": "Get me the most recent emails that you would think is important to me."}]}
 )
 
 print(response["messages"][-1].content)
