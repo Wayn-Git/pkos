@@ -187,3 +187,8 @@ sketch
 
 # End of https://www.toptal.com/developers/gitignore/api/react,python
 .env
+
+# ── PKOS credentials (keep out of version control) ──────────────
+config/client_secret*.json
+config/gmail_token.json
+gmail_token.json

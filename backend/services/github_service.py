@@ -11,11 +11,16 @@ interpretation.
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from backend.config import get_settings
 from backend.connectors.github import GitHubClient
+
+# Shared thread pool for parallelising independent API calls.
+# A modest pool size avoids hammering GitHub's rate limits.
+_POOL = ThreadPoolExecutor(max_workers=5)
 
 
 def _get_client() -> GitHubClient:
@@ -73,19 +78,26 @@ class GitHubService:
         """Rich summary of a single repository.
 
         Use case: *"Tell me about this repository."*
+
+        All five data fetches are independent and run **in parallel**.
         """
-        info = self._client.get_repository(owner, repo)
-        readme = self._client.get_repository_readme(owner, repo)
-        languages = self._client.get_repository_languages(owner, repo)
-        recent_commits = self._client.list_commits(
-            owner, repo, limit=5
-        )
-        open_issues = self._client.list_issues(
-            owner, repo, state="open", limit=5
-        )
-        open_prs = self._client.list_pull_requests(
-            owner, repo, state="open", limit=5
-        )
+        client = self._client
+
+        # Fire all independent calls concurrently
+        fut_info = _POOL.submit(client.get_repository, owner, repo)
+        fut_readme = _POOL.submit(client.get_repository_readme, owner, repo)
+        fut_langs = _POOL.submit(client.get_repository_languages, owner, repo)
+        fut_commits = _POOL.submit(client.list_commits, owner, repo, None, None, 5)
+        fut_issues = _POOL.submit(client.list_issues, owner, repo, "open", 5)
+        fut_prs = _POOL.submit(client.list_pull_requests, owner, repo, "open", 5)
+
+        info = fut_info.result()
+        readme = fut_readme.result()
+        languages = fut_langs.result()
+        recent_commits = fut_commits.result()
+        open_issues = fut_issues.result()
+        open_prs = fut_prs.result()
+
         return {
             "repository": info,
             "readme_preview": readme[:2000] if readme else None,
@@ -103,18 +115,25 @@ class GitHubService:
         """Recent activity (commits, issues, PRs) in a single repo.
 
         Use case: *"What changed in this repository recently?"*
+
+        The three API calls are independent and run **in parallel**.
         """
         since = datetime.now(tz=timezone.utc) - timedelta(days=days)
-        commits = self._client.list_commits(
-            owner, repo, since=since, limit=30
-        )
-        issues = self._client.list_issues(owner, repo, state="all", limit=20)
+        client = self._client
+
+        fut_commits = _POOL.submit(client.list_commits, owner, repo, since, None, 30)
+        fut_issues = _POOL.submit(client.list_issues, owner, repo, "all", 20)
+        fut_prs = _POOL.submit(client.list_pull_requests, owner, repo, "all", 20)
+
+        commits = fut_commits.result()
+        issues = fut_issues.result()
+        prs = fut_prs.result()
+
         recent_issues = [
             i
             for i in issues
             if i.get("created_at") and i["created_at"] >= since.isoformat()
         ]
-        prs = self._client.list_pull_requests(owner, repo, state="all", limit=20)
         recent_prs = [
             p
             for p in prs
@@ -138,6 +157,8 @@ class GitHubService:
         """Cross-repository recent activity.
 
         Use case: *"What was I working on this week?"*
+
+        Commit fetches for each active repo run **in parallel**.
         """
         since = datetime.now(tz=timezone.utc) - timedelta(days=days)
         repos = self._client.list_repositories(
@@ -149,13 +170,19 @@ class GitHubService:
             if r.get("pushed_at") and r["pushed_at"] >= since.isoformat()
         ]
 
+        # Fan out commit fetches concurrently
+        futures = {
+            _POOL.submit(
+                self._client.list_commits,
+                r["owner"], r["name"], since, None, commit_limit,
+            ): r
+            for r in active_repos
+        }
+
         activity: list[dict[str, Any]] = []
-        for r in active_repos:
-            owner = r["owner"]
-            name = r["name"]
-            commits = self._client.list_commits(
-                owner, name, since=since, limit=commit_limit
-            )
+        for fut in as_completed(futures):
+            r = futures[fut]
+            commits = fut.result()
             activity.append(
                 {
                     "repository": r["full_name"],
@@ -180,21 +207,31 @@ class GitHubService:
         """Repositories ranked by commit count over the last *days*.
 
         Use case: *"What is my most active repository?"*
+
+        Commit fetches for each candidate repo run **in parallel**.
         """
         since = datetime.now(tz=timezone.utc) - timedelta(days=days)
         repos = self._client.list_repositories(
             sort="pushed", direction="desc", limit=limit * 3
         )
+        candidates = [
+            r for r in repos
+            if r.get("pushed_at") and r["pushed_at"] >= since.isoformat()
+        ]
+
+        # Fan out commit fetches concurrently
+        futures = {
+            _POOL.submit(
+                self._client.list_commits,
+                r["owner"], r["name"], since, None, 100,
+            ): r
+            for r in candidates
+        }
 
         scored: list[dict[str, Any]] = []
-        for r in repos:
-            if r.get("pushed_at") and r["pushed_at"] < since.isoformat():
-                continue
-            owner = r["owner"]
-            name = r["name"]
-            commits = self._client.list_commits(
-                owner, name, since=since, limit=100
-            )
+        for fut in as_completed(futures):
+            r = futures[fut]
+            commits = fut.result()
             scored.append(
                 {
                     "repository": r["full_name"],
@@ -253,16 +290,25 @@ class GitHubService:
         """Health overview: open issues, stale PRs, recent commit frequency.
 
         Use case: *"How healthy is this repository?"*
+
+        All four API calls are independent and run **in parallel**.
         """
-        info = self._client.get_repository(owner, repo)
+        client = self._client
         thirty_days_ago = datetime.now(tz=timezone.utc) - timedelta(days=30)
-        recent_commits = self._client.list_commits(
-            owner, repo, since=thirty_days_ago, limit=100
+
+        fut_info = _POOL.submit(client.get_repository, owner, repo)
+        fut_commits = _POOL.submit(
+            client.list_commits, owner, repo, thirty_days_ago, None, 100,
         )
-        open_issues = self._client.list_issues(owner, repo, state="open", limit=50)
-        open_prs = self._client.list_pull_requests(
-            owner, repo, state="open", limit=50
+        fut_issues = _POOL.submit(client.list_issues, owner, repo, "open", 50)
+        fut_prs = _POOL.submit(
+            client.list_pull_requests, owner, repo, "open", 50,
         )
+
+        info = fut_info.result()
+        recent_commits = fut_commits.result()
+        open_issues = fut_issues.result()
+        open_prs = fut_prs.result()
 
         stale_cutoff = (
             datetime.now(tz=timezone.utc) - timedelta(days=14)
@@ -289,6 +335,8 @@ class GitHubService:
         """Open PRs across all repos that haven't been updated in *days*.
 
         Use case: *"Are there any stale PRs?"*
+
+        PR fetches for each repo run **in parallel**.
         """
         cutoff = (
             datetime.now(tz=timezone.utc) - timedelta(days=days)
@@ -297,19 +345,23 @@ class GitHubService:
             sort="pushed", direction="desc", limit=20
         )
 
+        # Fan out PR fetches concurrently
+        futures = {
+            _POOL.submit(
+                self._client.list_pull_requests,
+                r["owner"], r["name"], "open", 20,
+            ): r
+            for r in repos
+        }
+
         stale: list[dict[str, Any]] = []
-        for r in repos:
-            owner = r["owner"]
-            name = r["name"]
-            prs = self._client.list_pull_requests(
-                owner, name, state="open", limit=20
-            )
+        for fut in as_completed(futures):
+            r = futures[fut]
+            prs = fut.result()
             for pr in prs:
                 if pr.get("updated_at") and pr["updated_at"] < cutoff:
                     pr["repository"] = r["full_name"]
                     stale.append(pr)
-            if len(stale) >= limit:
-                break
 
         stale.sort(key=lambda p: p.get("updated_at", ""))
         return {
