@@ -41,8 +41,21 @@ class GitHubClient:
                 "Set the GITHUB_TOKEN environment variable."
             )
         self._github = Github(auth=Auth.Token(token), per_page=per_page)
+        self._repo_cache: dict[str, Any] = {}
 
     # ── helpers ─────────────────────────────────────────────────────
+
+    def _get_repo(self, owner: str, repo: str) -> Any:
+        """Return a cached PyGithub ``Repository`` object.
+
+        Multiple connector methods called on the same repository now
+        share a single ``GET /repos/{owner}/{repo}`` round-trip instead
+        of each making their own.
+        """
+        key = f"{owner}/{repo}"
+        if key not in self._repo_cache:
+            self._repo_cache[key] = self._github.get_repo(key)
+        return self._repo_cache[key]
 
     def _handle_exception(self, exc: GithubException) -> None:  # noqa: PLR6301
         """Translate a *PyGithub* exception into a connector exception."""
@@ -118,7 +131,7 @@ class GitHubClient:
     def get_repository(self, owner: str, repo: str) -> dict[str, Any]:
         """Return detailed information about a single repository."""
         try:
-            r = self._github.get_repo(f"{owner}/{repo}")
+            r = self._get_repo(owner, repo)
             return self._repo_to_dict(r, detailed=True)
         except GithubException as exc:
             self._handle_exception(exc)
@@ -127,7 +140,7 @@ class GitHubClient:
     def get_repository_readme(self, owner: str, repo: str) -> str:
         """Return the decoded README content (UTF-8)."""
         try:
-            readme = self._github.get_repo(f"{owner}/{repo}").get_readme()
+            readme = self._get_repo(owner, repo).get_readme()
             return readme.decoded_content.decode("utf-8", errors="replace")
         except GithubException as exc:
             if exc.status == 404:
@@ -138,7 +151,7 @@ class GitHubClient:
     def get_repository_languages(self, owner: str, repo: str) -> dict[str, int]:
         """Return ``{language: bytes}`` mapping for a repository."""
         try:
-            return dict(self._github.get_repo(f"{owner}/{repo}").get_languages())
+            return dict(self._get_repo(owner, repo).get_languages())
         except GithubException as exc:
             self._handle_exception(exc)
             return {}
@@ -160,7 +173,7 @@ class GitHubClient:
                 kwargs["since"] = since
             if until:
                 kwargs["until"] = until
-            commits = self._github.get_repo(f"{owner}/{repo}").get_commits(**kwargs)
+            commits = self._get_repo(owner, repo).get_commits(**kwargs)
             return [self._commit_to_dict(c) for c in self._paginate(commits, limit)]
         except GithubException as exc:
             self._handle_exception(exc)
@@ -177,7 +190,7 @@ class GitHubClient:
     ) -> list[dict[str, Any]]:
         """List issues (excluding pull requests) for a repository."""
         try:
-            issues = self._github.get_repo(f"{owner}/{repo}").get_issues(state=state)
+            issues = self._get_repo(owner, repo).get_issues(state=state)
             results: list[dict[str, Any]] = []
             for issue in issues:
                 if issue.pull_request is not None:
@@ -203,7 +216,7 @@ class GitHubClient:
             kwargs: dict[str, Any] = {"title": title, "body": body}
             if labels:
                 kwargs["labels"] = labels
-            issue = self._github.get_repo(f"{owner}/{repo}").create_issue(**kwargs)
+            issue = self._get_repo(owner, repo).create_issue(**kwargs)
             return self._issue_to_dict(issue)
         except GithubException as exc:
             self._handle_exception(exc)
@@ -220,7 +233,7 @@ class GitHubClient:
     ) -> list[dict[str, Any]]:
         """List pull requests for a repository."""
         try:
-            prs = self._github.get_repo(f"{owner}/{repo}").get_pulls(
+            prs = self._get_repo(owner, repo).get_pulls(
                 state=state, sort="updated", direction="desc"
             )
             return [self._pr_to_dict(pr) for pr in self._paginate(prs, limit)]
@@ -233,7 +246,7 @@ class GitHubClient:
     ) -> dict[str, Any]:
         """Return details of a single pull request."""
         try:
-            pr = self._github.get_repo(f"{owner}/{repo}").get_pull(number)
+            pr = self._get_repo(owner, repo).get_pull(number)
             return self._pr_to_dict(pr, detailed=True)
         except GithubException as exc:
             self._handle_exception(exc)
@@ -244,7 +257,7 @@ class GitHubClient:
     ) -> list[dict[str, Any]]:
         """Return the files changed in a pull request."""
         try:
-            pr = self._github.get_repo(f"{owner}/{repo}").get_pull(number)
+            pr = self._get_repo(owner, repo).get_pull(number)
             return [
                 {
                     "filename": f.filename,

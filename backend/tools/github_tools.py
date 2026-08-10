@@ -15,6 +15,7 @@ Usage::
 from __future__ import annotations
 
 import json
+from functools import lru_cache
 from typing import Optional
 
 from langchain_core.tools import tool
@@ -22,8 +23,10 @@ from langchain_core.tools import tool
 from backend.services.github_service import GitHubService
 
 
+@lru_cache(maxsize=1)
 def _service() -> GitHubService:
-    """Lazy singleton so tools don't fail at import time."""
+    """Cached singleton — the service (and its underlying client) is
+    created once per process, not on every tool call."""
     return GitHubService()
 
 
