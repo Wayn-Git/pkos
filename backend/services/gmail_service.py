@@ -22,7 +22,6 @@ Performance notes
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from backend.config import get_settings
@@ -122,123 +121,29 @@ class GmailService:
         """Async variant of :meth:`get_email`."""
         return await self._client.aget_message(message_id)
 
-    def get_conversation(self, thread_id: str) -> dict[str, Any]:
+    def get_conversation(
+        self, thread_id: str, fmt: str = "full",
+    ) -> dict[str, Any]:
         """Retrieve all messages in a Gmail conversation thread.
 
         Use case: *"Show me the full conversation"*, *"What was the
         thread about?"*.
-        """
-        return self._client.get_thread(thread_id)
 
-    async def aget_conversation(self, thread_id: str) -> dict[str, Any]:
+        Parameters
+        ----------
+        thread_id:
+            Gmail thread ID.
+        fmt:
+            ``"full"`` (default, includes body) or ``"metadata"``
+            (headers + snippet only — much lighter).
+        """
+        return self._client.get_thread(thread_id, fmt=fmt)
+
+    async def aget_conversation(
+        self, thread_id: str, fmt: str = "full",
+    ) -> dict[str, Any]:
         """Async variant of :meth:`get_conversation`."""
-        return await self._client.aget_thread(thread_id)
-
-    # ── convenience queries ─────────────────────────────────────────
-
-    def get_recent_emails(
-        self, days: int = 7, limit: int = 10
-    ) -> dict[str, Any]:
-        """Emails received within the last *days* days.
-
-        Use case: *"What emails did I get this week?"*
-        """
-        cutoff = datetime.now(tz=timezone.utc) - timedelta(days=days)
-        date_str = cutoff.strftime("%Y/%m/%d")
-        query = f"after:{date_str}"
-        result = self._client.search_messages(query=query, limit=limit)
-        result["days"] = days
-        result["since"] = cutoff.isoformat()
-        return result
-
-    async def aget_recent_emails(
-        self, days: int = 7, limit: int = 10
-    ) -> dict[str, Any]:
-        """Async variant of :meth:`get_recent_emails`."""
-        cutoff = datetime.now(tz=timezone.utc) - timedelta(days=days)
-        date_str = cutoff.strftime("%Y/%m/%d")
-        query = f"after:{date_str}"
-        result = await self._client.asearch_messages(
-            query=query, limit=limit
-        )
-        result["days"] = days
-        result["since"] = cutoff.isoformat()
-        return result
-
-    def get_emails_from_sender(
-        self,
-        sender: str,
-        days: int = 30,
-        limit: int = 10,
-    ) -> dict[str, Any]:
-        """Emails from a specific sender within the last *days* days.
-
-        Use case: *"Emails from john@example.com"*, *"What did GitHub
-        send me?"*.
-        """
-        cutoff = datetime.now(tz=timezone.utc) - timedelta(days=days)
-        date_str = cutoff.strftime("%Y/%m/%d")
-        query = f"from:{sender} after:{date_str}"
-        result = self._client.search_messages(query=query, limit=limit)
-        result["sender"] = sender
-        result["days"] = days
-        result["since"] = cutoff.isoformat()
-        return result
-
-    async def aget_emails_from_sender(
-        self,
-        sender: str,
-        days: int = 30,
-        limit: int = 10,
-    ) -> dict[str, Any]:
-        """Async variant of :meth:`get_emails_from_sender`."""
-        cutoff = datetime.now(tz=timezone.utc) - timedelta(days=days)
-        date_str = cutoff.strftime("%Y/%m/%d")
-        query = f"from:{sender} after:{date_str}"
-        result = await self._client.asearch_messages(
-            query=query, limit=limit
-        )
-        result["sender"] = sender
-        result["days"] = days
-        result["since"] = cutoff.isoformat()
-        return result
-
-    def get_emails_by_topic(
-        self,
-        topic: str,
-        days: int = 30,
-        limit: int = 10,
-    ) -> dict[str, Any]:
-        """Emails matching a topic/keyword within the last *days* days.
-
-        Use case: *"Emails about machine learning internships"*.
-        """
-        cutoff = datetime.now(tz=timezone.utc) - timedelta(days=days)
-        date_str = cutoff.strftime("%Y/%m/%d")
-        query = f"{topic} after:{date_str}"
-        result = self._client.search_messages(query=query, limit=limit)
-        result["topic"] = topic
-        result["days"] = days
-        result["since"] = cutoff.isoformat()
-        return result
-
-    async def aget_emails_by_topic(
-        self,
-        topic: str,
-        days: int = 30,
-        limit: int = 10,
-    ) -> dict[str, Any]:
-        """Async variant of :meth:`get_emails_by_topic`."""
-        cutoff = datetime.now(tz=timezone.utc) - timedelta(days=days)
-        date_str = cutoff.strftime("%Y/%m/%d")
-        query = f"{topic} after:{date_str}"
-        result = await self._client.asearch_messages(
-            query=query, limit=limit
-        )
-        result["topic"] = topic
-        result["days"] = days
-        result["since"] = cutoff.isoformat()
-        return result
+        return await self._client.aget_thread(thread_id, fmt=fmt)
 
     # ── delta sync ──────────────────────────────────────────────────
 
@@ -248,9 +153,9 @@ class GmailService:
     ) -> dict[str, Any]:
         """Check for new emails since the last check using historyId.
 
-        **Much faster than ``get_recent_emails()``** for repeated
-        polling — it only downloads changes since the last historyId,
-        not all recent messages.
+        **Much faster than a full search** for repeated polling — it
+        only downloads changes since the last historyId, not all
+        recent messages.
 
         Use case: *"Any new emails?"*, *"Has anything come in?"*
 
@@ -274,17 +179,8 @@ class GmailService:
                 "status": "no_new_emails",
             }
 
-        # Batch-fetch metadata for the newly added messages.
-        from backend.connectors.gmail.client import (
-            _METADATA_FIELDS,
-        )
-
-        raw = self._client._batch_get_messages(
-            added_ids, fmt="metadata", fields=_METADATA_FIELDS,
-        )
-        from backend.connectors.gmail.client import GmailClient as _Cls
-
-        emails = [_Cls._normalize_metadata(m) for m in raw]
+        # Batch-fetch metadata via the connector's public method.
+        emails = self._client.get_new_message_details(added_ids)
 
         return {
             "new_emails": emails,
@@ -345,6 +241,53 @@ class GmailService:
         return await self._client.amodify_labels(
             message_id, add_labels=add_labels, remove_labels=remove_labels
         )
+
+    def modify_thread_labels(
+        self,
+        thread_id: str,
+        add_labels: list[str] | None = None,
+        remove_labels: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Add or remove labels on all messages in a thread.
+
+        Preferred when the change should persist across the whole
+        conversation (incl. future replies).
+        """
+        return self._client.modify_thread_labels(
+            thread_id, add_labels=add_labels, remove_labels=remove_labels
+        )
+
+    async def amodify_thread_labels(
+        self,
+        thread_id: str,
+        add_labels: list[str] | None = None,
+        remove_labels: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Async variant of :meth:`modify_thread_labels`."""
+        return await self._client.amodify_thread_labels(
+            thread_id, add_labels=add_labels, remove_labels=remove_labels
+        )
+
+    # ── drafts ──────────────────────────────────────────────────────
+
+    def list_drafts(self, limit: int = 10) -> dict[str, Any]:
+        """Return saved Gmail drafts.
+
+        Use case: *"Show me my drafts"*.
+        """
+        drafts = self._client.list_drafts(limit=limit)
+        return {
+            "count": len(drafts),
+            "drafts": drafts,
+        }
+
+    async def alist_drafts(self, limit: int = 10) -> dict[str, Any]:
+        """Async variant of :meth:`list_drafts`."""
+        drafts = await self._client.alist_drafts(limit=limit)
+        return {
+            "count": len(drafts),
+            "drafts": drafts,
+        }
 
     # ── write ───────────────────────────────────────────────────────
 
