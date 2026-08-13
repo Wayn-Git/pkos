@@ -671,13 +671,23 @@ class GmailClient:
 
     # ── threads ─────────────────────────────────────────────────────
 
-    def get_thread(self, thread_id: str) -> dict[str, Any]:
+    def get_thread(
+        self, thread_id: str, fmt: str = "full",
+    ) -> dict[str, Any]:
         """Retrieve all messages in a Gmail thread.
 
         Cached for ``_TTL_THREAD`` seconds.  Uses a ``fields`` mask
         to avoid downloading thread-level metadata we don't use.
+
+        Parameters
+        ----------
+        thread_id:
+            Gmail thread ID.
+        fmt:
+            Gmail format — ``"full"`` (default, includes body) or
+            ``"metadata"`` (headers + snippet only, much lighter).
         """
-        cache_key = "thread:" + thread_id
+        cache_key = "thread:" + _TTLCache.make_key(thread_id, fmt)
         hit = self._cache.get(cache_key)
         if hit is not _MISS:
             return hit
@@ -685,19 +695,27 @@ class GmailClient:
         try:
             # ── LATENCY: ``fields`` restricts to per-message payload
             # data, skipping thread-level historyId and others.
+            kwargs: dict[str, Any] = {
+                "userId": "me",
+                "id": thread_id,
+                "format": fmt,
+                "fields": _THREAD_FIELDS,
+            }
+            if fmt == "metadata":
+                kwargs["metadataHeaders"] = _METADATA_HEADERS
             thread = (
                 self._service.users()
                 .threads()
-                .get(
-                    userId="me",
-                    id=thread_id,
-                    format="full",
-                    fields=_THREAD_FIELDS,
-                )
+                .get(**kwargs)
                 .execute()
             )
+            normalizer = (
+                self._normalize_metadata
+                if fmt == "metadata"
+                else self._normalize_message
+            )
             messages = [
-                self._normalize_message(m)
+                normalizer(m)
                 for m in thread.get("messages", [])
             ]
             result = {
@@ -789,6 +807,58 @@ class GmailClient:
         except HttpError as exc:
             self._handle_exception(exc)
             return {}
+
+    def modify_thread_labels(
+        self,
+        thread_id: str,
+        add_labels: list[str] | None = None,
+        remove_labels: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Add or remove labels from all messages in a thread.
+
+        Applies to every message in the thread, including future
+        replies.  Preferred over ``modify_labels`` when the change
+        should persist across the whole conversation.
+        """
+        try:
+            body: dict[str, Any] = {
+                "addLabelIds": add_labels or [],
+                "removeLabelIds": remove_labels or [],
+            }
+            thread = (
+                self._service.users()
+                .threads()
+                .modify(userId="me", id=thread_id, body=body)
+                .execute()
+            )
+
+            # Invalidate thread and search caches.
+            self._cache.invalidate_prefix("thread:")
+            self._cache.invalidate_prefix("search:")
+
+            return {
+                "id": thread.get("id", ""),
+                "status": "thread_labels_updated",
+            }
+        except HttpError as exc:
+            self._handle_exception(exc)
+            return {}
+
+    def get_new_message_details(
+        self, message_ids: list[str],
+    ) -> list[dict[str, Any]]:
+        """Batch-fetch metadata for a list of message IDs.
+
+        Returns normalised metadata dicts (subject, sender, date,
+        snippet) without downloading full bodies.  Used by
+        ``check_new_emails`` to hydrate delta-sync results.
+        """
+        if not message_ids:
+            return []
+        raw = self._batch_get_messages(
+            message_ids, fmt="metadata", fields=_METADATA_FIELDS,
+        )
+        return [self._normalize_metadata(m) for m in raw]
 
     # ── send ────────────────────────────────────────────────────────
 
@@ -1101,9 +1171,11 @@ class GmailClient:
         """Async variant of :meth:`get_message`."""
         return await asyncio.to_thread(self.get_message, message_id)
 
-    async def aget_thread(self, thread_id: str) -> dict[str, Any]:
+    async def aget_thread(
+        self, thread_id: str, fmt: str = "full",
+    ) -> dict[str, Any]:
         """Async variant of :meth:`get_thread`."""
-        return await asyncio.to_thread(self.get_thread, thread_id)
+        return await asyncio.to_thread(self.get_thread, thread_id, fmt)
 
     async def alist_labels(self) -> list[dict[str, Any]]:
         """Async variant of :meth:`list_labels`."""
@@ -1118,6 +1190,25 @@ class GmailClient:
         """Async variant of :meth:`modify_labels`."""
         return await asyncio.to_thread(
             self.modify_labels, message_id, add_labels, remove_labels,
+        )
+
+    async def amodify_thread_labels(
+        self,
+        thread_id: str,
+        add_labels: list[str] | None = None,
+        remove_labels: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Async variant of :meth:`modify_thread_labels`."""
+        return await asyncio.to_thread(
+            self.modify_thread_labels, thread_id, add_labels, remove_labels,
+        )
+
+    async def aget_new_message_details(
+        self, message_ids: list[str],
+    ) -> list[dict[str, Any]]:
+        """Async variant of :meth:`get_new_message_details`."""
+        return await asyncio.to_thread(
+            self.get_new_message_details, message_ids,
         )
 
     async def asend_message(
