@@ -1,0 +1,15 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: pkos
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: pkos
+    volumes:
+      - pkos_db_data:/var/lib/postgresql/data
+    restart: always
+
+volumes:
+  pkos_db_data:

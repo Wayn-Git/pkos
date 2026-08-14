@@ -1,28 +1,32 @@
+"""Minimal FastAPI application."""
+import os
+from dotenv import load_dotenv
+load_dotenv()
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from backend.api.chat import router as chat_router
-from backend.api.sources import router as sources_router
-from backend.api.search import router as search_router
-from backend.api.personas import router as personas_router
-from backend.api.memory import router as memory_router
+from backend.api import router
+from backend.db import init_db
 
-app = FastAPI(title="PKOS API")
+app = FastAPI(title="PKOS Pure MCP Hub")
 
-# Allow requests from Vite dev server
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-    allow_credentials=True,
+    allow_origins=["*"],
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-app.include_router(chat_router, prefix="/api")
-app.include_router(sources_router, prefix="/api")
-app.include_router(search_router, prefix="/api")
-app.include_router(personas_router, prefix="/api")
-app.include_router(memory_router, prefix="/api")
+app.include_router(router, prefix="/api")
+
+@app.on_event("startup")
+def on_startup():
+    try:
+        init_db()
+        print("Database initialized.")
+    except Exception as e:
+        print(f"Warning: DB init failed (is Postgres running?): {e}")
 
 @app.get("/health")
-def health_check():
+def health():
     return {"status": "ok"}
