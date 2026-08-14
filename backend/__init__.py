@@ -1,1 +1,0 @@
-"""PKOS backend package."""
