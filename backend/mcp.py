@@ -6,9 +6,17 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 def _get_mcp_config() -> list:
+    from backend.db import get_setting
     raw = os.getenv("MCP_SERVERS", "[]")
     try:
-        return json.loads(raw)
+        configs = json.loads(raw)
+        github_token = get_setting("github_token")
+        for config in configs:
+            if config.get("name") == "github" and github_token:
+                if "env" not in config:
+                    config["env"] = {}
+                config["env"]["GITHUB_PERSONAL_ACCESS_TOKEN"] = github_token
+        return configs
     except Exception as e:
         print(f"Error parsing MCP_SERVERS JSON: {e}")
         return []
@@ -26,6 +34,16 @@ async def _connect_server(config: dict):
     await session.__aenter__()
     await session.initialize()
     return {"transport": transport, "session": session}
+
+async def reload_mcp_server(name: str):
+    """Disconnect and remove a server so it reconnects on next use."""
+    if name in _ACTIVE_CLIENTS:
+        client = _ACTIVE_CLIENTS.pop(name)
+        try:
+            await client["session"].__aexit__(None, None, None)
+            await client["transport"].__aexit__(None, None, None)
+        except Exception as e:
+            print(f"Error closing server {name}: {e}")
 
 async def get_all_tools() -> list:
     """Connect to all configured MCP servers and return their tools."""

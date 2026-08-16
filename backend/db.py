@@ -27,6 +27,12 @@ def init_db():
                 metadata JSONB DEFAULT '{}'::jsonb
             );
         """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+        """)
         conn.commit()
 
 def add_document(content: str, embedding: list[float], metadata: dict = None):
@@ -44,3 +50,17 @@ def search_similar(embedding: list[float], limit: int = 5) -> list[dict]:
             "FROM documents ORDER BY embedding <=> %s::vector LIMIT %s",
             (embedding, embedding, limit)
         ).fetchall()
+
+def set_setting(key: str, value: str):
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES (%s, %s) "
+            "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+            (key, value)
+        )
+        conn.commit()
+
+def get_setting(key: str) -> str | None:
+    with get_conn() as conn:
+        row = conn.execute("SELECT value FROM settings WHERE key = %s", (key,)).fetchone()
+        return row["value"] if row else None
